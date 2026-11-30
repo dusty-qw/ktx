@@ -38,14 +38,14 @@ void WOX_Precache(void)
 
 static qbool WOX_FlagActive(void)
 {
-	// Keep the flag through the round pause; the next round resets it.
-	return (isWipeoutX() && match_in_progress == 2 && !match_over);
+	// Allow prewar practice and keep the match flag through each round pause.
+	return (isWipeoutX() && (match_in_progress == 0 || match_in_progress == 2) && !match_over);
 }
 
 static qbool WOX_CanCarryFlag(gedict_t *p)
 {
-	// Only living round participants can carry or pick up the flag.
-	return (p->ct == ctPlayer && p->ca_ready && p->in_play && ISLIVE(p));
+	// Prewar players need not be ready; matches still require a living round participant.
+	return (p->ct == ctPlayer && ISLIVE(p) && (!match_in_progress || (p->ca_ready && p->in_play)));
 }
 
 void WOX_RefreshCarrierAmmo(gedict_t *p)
@@ -161,7 +161,7 @@ int WOX_PlayerDied(gedict_t *p, gedict_t *attacker)
 	qbool enemy_has_flag;
 
 	// Only deaths during an undecided, active round can determine a winner.
-	if (!WOX_FlagActive() || ra_match_fight != 2 || ca_round_pause
+	if (!WOX_FlagActive() || match_in_progress != 2 || ra_match_fight != 2 || ca_round_pause
 		|| wox_round_winner || !p->ca_ready || !p->in_play || !team)
 	{
 		return 0;
@@ -212,7 +212,7 @@ int WOX_CheckRound(void)
 	int team, participating = 0, alive = 0, eliminated, announced = 0;
 
 	// Leave other modes, warmup, and completed matches untouched.
-	if (!WOX_FlagActive())
+	if (!WOX_FlagActive() || match_in_progress != 2)
 	{
 		return 0;
 	}
@@ -326,7 +326,7 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 	G_bprint(2, "%s has the flag!\n", p->netname);
 
 	// Taking possession from the enemy immediately returns eligible dead teammates.
-	if (team_changed)
+	if (team_changed && match_in_progress == 2)
 	{
 		for (teammate = world; (teammate = find_plr(teammate));)
 		{
@@ -341,8 +341,9 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 
 static qbool WOX_TryPickupFlag(gedict_t *flag, gedict_t *p)
 {
-	// Allow pickups during the countdown, combat, and the round pause.
-	if (!WOX_FlagActive() || (!ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
+	// Allow prewar pickups as well as the round countdown, combat, and pause.
+	if (!WOX_FlagActive()
+		|| (match_in_progress && !ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
 		|| flag->cnt != FLAG_DROPPED
 		|| !WOX_CanCarryFlag(p))
 	{
@@ -362,12 +363,6 @@ static qbool WOX_TryPickupFlag(gedict_t *flag, gedict_t *p)
 static void WOX_FlagTouch(void)
 {
 	// Physics touches attempt pickup without adding bounce sounds or rotation.
-	if (!WOX_FlagActive() || (!ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
-		|| self->cnt != FLAG_DROPPED)
-	{
-		return;
-	}
-
 	WOX_TryPickupFlag(self, other);
 }
 
@@ -422,12 +417,12 @@ static void WOX_FlagThink(void)
 	self->s.v.nextthink = g_globalvars.time + (self->cnt == FLAG_DROPPED ? 0.01 : 0.1);
 }
 
-void WOX_StartRound(void)
+static void WOX_AssignFlag(void)
 {
 	gedict_t *p, *carrier = NULL, *flag;
 	int count = 0;
 
-	// Each new round replaces the previous flag and clears its recorded winner.
+	// A new round or initial prewar assignment starts with a fresh flag.
 	WOX_ResetFlag();
 	if (!WOX_FlagActive())
 	{
@@ -460,6 +455,32 @@ void WOX_StartRound(void)
 	WOX_GiveFlag(flag, carrier);
 }
 
+void WOX_StartRound(void)
+{
+	WOX_AssignFlag();
+}
+
+void WOX_Frame(void)
+{
+	gedict_t *flag = find(world, FOFCLSN, WOX_FLAG_CLASSNAME);
+
+	// Handle mode changes and the match countdown even while no flag think is pending.
+	if (!WOX_FlagActive())
+	{
+		if (flag)
+		{
+			WOX_ResetFlag();
+		}
+		return;
+	}
+
+	// Assign once in prewar, retrying if the mode was enabled before any players joined.
+	if (!match_in_progress && !flag)
+	{
+		WOX_AssignFlag();
+	}
+}
+
 void WOX_PlayerDropFlag(gedict_t *p, qbool tossed)
 {
 	gedict_t *flag = find(world, FOFCLSN, WOX_FLAG_CLASSNAME);
@@ -477,8 +498,8 @@ void WOX_PlayerDropFlag(gedict_t *p, qbool tossed)
 		return;
 	}
 
-	// Living carriers can toss during the countdown, combat, and the round pause.
-	if (tossed && ((!ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
+	// Living carriers can toss in prewar, the round countdown, combat, and the pause.
+	if (tossed && ((match_in_progress && !ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
 		|| !WOX_CanCarryFlag(p)))
 	{
 		return;

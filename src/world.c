@@ -1945,6 +1945,8 @@ void StartFrame(int time)
 		CA_Frame();
 	}
 
+	WOX_Frame(); // assign the prewar flag and clean it up when leaving Wipeout X
+
 	if (framecount > 10)
 	{
 		vote_check_all();

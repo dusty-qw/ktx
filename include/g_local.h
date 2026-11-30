@@ -978,6 +978,7 @@ int calc_respawn_time(gedict_t *p, int offset);
 
 // wipeoutx.c
 void WOX_Precache(void);
+void WOX_Frame(void);
 void WOX_StartRound(void);
 void WOX_ResetFlag(void);
 void WOX_PlayerDropFlag(gedict_t *p, qbool tossed);
