@@ -24,9 +24,9 @@ static int wox_flag_team;
 // There is only one flag, so one snapshot follows its current carrier.
 static wox_ammo_t wox_carrier_ammo;
 
-// The upright CTF model's cloth extends along +Y, above the pole's origin.
-static const vec3_t wox_flag_pickup_mins = { -16, -16, -2 };
-static const vec3_t wox_flag_pickup_maxs = { 16, 56, 80 };
+// Use a square 72-unit footprint around the cloth, preserving the pole's full height.
+static const vec3_t wox_flag_pickup_mins = { -36, -16, -2 };
+static const vec3_t wox_flag_pickup_maxs = { 36, 56, 80 };
 
 void WOX_Precache(void)
 {
