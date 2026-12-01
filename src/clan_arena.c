@@ -749,7 +749,7 @@ qbool CA_can_fire(gedict_t *p)
 
 void CA_show_greeting(gedict_t *self)
 {
-	char* mode = isWipeoutX() ? "Wipeout X Beta!" : (isWipeout() ? "Wipeout!" : "Clan Arena!");
+	char* mode = isWipeoutX() ? "Wipeout X Beta v0.01!" : (isWipeout() ? "Wipeout!" : "Clan Arena!");
 
 	if (self->ct == ctPlayer && !match_in_progress)
 	{
