@@ -53,6 +53,8 @@ static qbool wox_attacker_had_flag[MAX_CLIENTS + 1];
 
 // Remember possession across drops so passes and same-team recoveries stay silent.
 static int wox_flag_team;
+// Track the first claim separately because prewar carriers may not have a team yet.
+static qbool wox_flag_claimed;
 
 // There is only one flag, so one snapshot follows its current carrier.
 static wox_ammo_t wox_carrier_ammo;
@@ -147,6 +149,7 @@ void WOX_ResetFlag(void)
 	// Discard the previous round's result, possession history, and death order.
 	wox_round_winner = 0;
 	wox_flag_team = 0;
+	wox_flag_claimed = false;
 	wox_death_sequence = 0;
 	memset(wox_death_order, 0, sizeof(wox_death_order));
 	memset(wox_respawn_penalty, 0, sizeof(wox_respawn_penalty));
@@ -265,7 +268,7 @@ int WOX_CheckRound(void)
 {
 	gedict_t *p;
 	gedict_t *last_killed[3] = { NULL, NULL, NULL };
-	int team, participating = 0, alive = 0, eliminated, announced = 0;
+	int team, participating = 0, alive = 0, eliminated;
 
 	// Leave other modes, warmup, and completed matches untouched.
 	if (!WOX_FlagActive() || match_in_progress != 2)
@@ -317,28 +320,7 @@ int WOX_CheckRound(void)
 		// Name the returning player and the opponent that lacked the flag.
 		G_bprint(2, "team [%s] wasn't holding the flag! %s respawns!\n",
 			cvar_string(team == 1 ? "_k_team2" : "_k_team1"), p->netname);
-		announced |= 1 << team;
-
 		WOX_RespawnPlayer(p);
-	}
-
-	// Send team-specific sounds once after the selected players have respawned.
-	if (announced)
-	{
-		for (p = world; (p = find_plr(p));)
-		{
-			int team = WOX_PlayerTeam(p);
-
-			// When both teams revive, both hear the revival sound.
-			if (announced & (1 << team))
-			{
-				stuffcmd(p, "play ca/hero.wav\n");
-			}
-			else if (team && (announced & (1 << (3 - team))))
-			{
-				stuffcmd(p, "play boss2/idle.wav\n");
-			}
-		}
 	}
 
 	return 0;
@@ -348,6 +330,7 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 {
 	int team = WOX_PlayerTeam(p);
 	qbool team_changed = wox_flag_team && team && team != wox_flag_team;
+	qbool first_pickup = !wox_flag_claimed && flag->cnt == FLAG_DROPPED;
 	gedict_t *teammate;
 
 	// Save this carrier's ammo before granting the temporary unlimited supply.
@@ -373,9 +356,10 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 
 	// Commit possession before respawns can trigger any further game callbacks.
 	wox_flag_team = team;
+	wox_flag_claimed = true;
 
-	// Sound only switches between teams; the initial assignment stays silent.
-	if (team_changed)
+	// Sound the first world pickup and team changes, while automatic assignment stays silent.
+	if (first_pickup || team_changed)
 	{
 		sound(p, CHAN_FLAG, "misc/flagtk.wav", 1, ATTN_NONE);
 	}
