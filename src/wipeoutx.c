@@ -17,6 +17,8 @@ static unsigned int wox_death_order[MAX_CLIENTS + 1];
 
 // Latch the extra respawn step at death, independently of later flag changes.
 static qbool wox_respawn_penalty[MAX_CLIENTS + 1];
+// Escape rewards depend on possession at death even when the delay penalty is disabled.
+static qbool wox_attacker_had_flag[MAX_CLIENTS + 1];
 
 // Remember possession across drops so passes and same-team recoveries stay silent.
 static int wox_flag_team;
@@ -102,6 +104,7 @@ void WOX_ResetFlag(void)
 	wox_death_sequence = 0;
 	memset(wox_death_order, 0, sizeof(wox_death_order));
 	memset(wox_respawn_penalty, 0, sizeof(wox_respawn_penalty));
+	memset(wox_attacker_had_flag, 0, sizeof(wox_attacker_had_flag));
 
 	// Remove both carried and dropped flag entities, clearing any carrier first.
 	while ((flag = find(flag, FOFCLSN, WOX_FLAG_CLASSNAME)))
@@ -154,6 +157,11 @@ qbool WOX_RespawnPenalty(gedict_t *p)
 	return wox_respawn_penalty[NUM_FOR_EDICT(p)];
 }
 
+qbool WOX_AttackerHadFlag(gedict_t *p)
+{
+	return wox_attacker_had_flag[NUM_FOR_EDICT(p)];
+}
+
 int WOX_PlayerDied(gedict_t *p, gedict_t *attacker)
 {
 	gedict_t *teammate, *flag, *carrier;
@@ -175,9 +183,11 @@ int WOX_PlayerDied(gedict_t *p, gedict_t *attacker)
 	carrier = flag && flag->cnt == FLAG_CARRIED ? PROG_TO_EDICT(flag->s.v.owner) : NULL;
 	enemy_has_flag = carrier && WOX_CanCarryFlag(carrier) && WOX_PlayerTeam(carrier) == 3 - team;
 
-	// Enemy kills gain one delay step while their team holds the flag.
-	wox_respawn_penalty[NUM_FOR_EDICT(p)] = enemy_has_flag && attacker->ct == ctPlayer
+	// Record possession separately so disabling the delay penalty does not disable escape rewards.
+	wox_attacker_had_flag[NUM_FOR_EDICT(p)] = enemy_has_flag && attacker->ct == ctPlayer
 		&& WOX_PlayerTeam(attacker) == 3 - team;
+	// Freeze the configured penalty at death, independently of later cvar or possession changes.
+	wox_respawn_penalty[NUM_FOR_EDICT(p)] = WOX_AttackerHadFlag(p) && cvar("k_wox_respawn_penalty");
 
 	// Publish the actual delay immediately, before the scoreboard can show the old preview.
 	// The ghost transition has not counted this death yet, so include it with the penalty.

@@ -667,11 +667,11 @@ void T_Damage(gedict_t *targ, gedict_t *inflictor, gedict_t *attacker, float dam
 
 	non_hdp_damage = damage; // save damage before handicap apply for kickback calculation
 
-	// Carrier weapons deal 65% damage to health/armor, preserving full knockback.
+	// Scale carrier weapon damage by the configured percentage, preserving full knockback.
 	if (isWipeoutX() && match_in_progress == 2 && attacker->ct == ctPlayer
 		&& (attacker->ctf_flag & CTF_FLAG) && IsWeaponDamage(targ->deathtype))
 	{
-		damage *= 0.65f;
+		damage *= max(0, cvar("k_wox_flagdamage")) / 100.0f;
 	}
 
 	// #handicap#

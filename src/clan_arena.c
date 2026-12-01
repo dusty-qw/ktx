@@ -915,8 +915,8 @@ void CA_check_escape(gedict_t *targ, gedict_t *attacker)
 	gedict_t *p;
 
 	// In WipeoutX, the attacking team must have the flag to end the round.
-	// If a respawn penalty was applied for this kill, we know the attacker's team had possession.
-	if (isWipeoutX() && !WOX_RespawnPenalty(targ))
+	// Use possession recorded at death, even if the configurable respawn penalty is disabled.
+	if (isWipeoutX() && !WOX_AttackerHadFlag(targ))
 	{
 		return;
 	}

@@ -985,6 +985,7 @@ void WOX_PlayerDropFlag(gedict_t *p, qbool tossed);
 void WOX_RefreshCarrierAmmo(gedict_t *p);
 int WOX_PlayerDied(gedict_t *p, gedict_t *attacker);
 qbool WOX_RespawnPenalty(gedict_t *p);
+qbool WOX_AttackerHadFlag(gedict_t *p);
 int WOX_CheckRound(void);
 
 // captain.c

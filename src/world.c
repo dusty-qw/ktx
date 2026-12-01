@@ -991,10 +991,12 @@ void FirstFrame(void)
 	RegisterCvar("k_rocketarena"); // rocket arena
 	RegisterCvar("k_dmgfrags");
 	RegisterCvar("k_tp_tele_death");
-// { Clan Arena
+// { Clan Arena, Wipeout, Wipeout X
 	RegisterCvarEx("k_clan_arena", "0"); // 0: off, 1: Clan Arena, 2: Wipeout, 3: Wipeout X
 	RegisterCvarEx("k_clan_arena_rounds", "9");
 	RegisterCvarEx("k_clan_arena_max_respawns", "0");
+	RegisterCvarEx("k_wox_flagdamage", "65"); // flag carrier weapon damage, as a percentage
+	RegisterCvarEx("k_wox_respawn_penalty", "1"); // extra respawn delay for deaths to the flag-holding team
 // }
 // { upplayers/upspecs
 	RegisterCvar("k_allowcountchange");
