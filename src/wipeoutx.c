@@ -8,6 +8,37 @@ typedef struct wox_ammo_s
 	float shells, nails, rockets, cells;
 } wox_ammo_t;
 
+typedef struct wox_flag_spawn_s
+{
+	vec3_t origin;
+	const char *name;
+} wox_flag_spawn_t;
+
+typedef struct wox_map_flag_spawns_s
+{
+	const char *mapname;
+	const wox_flag_spawn_t *spawns;
+	int spawn_count;
+} wox_map_flag_spawns_t;
+
+// Flag spawn locations.
+static const wox_flag_spawn_t dm3_flag_spawns[] = {
+	{ { 580, -32, -166 }, 	"center/mega" },
+	{ { 254, -704, 327 }, 	"ra" },
+	{ { -492, 500, 120 }, 	"sng top" },
+	{ { -861, 378, -15 }, 	"sng low" },
+	{ { 1829, -910, -23 }, 	"ya" },
+	{ { 1377, -28, -167 }, 	"bridge" },
+	{ { 1363, 381, -391 }, 	"water" },
+	{ { 508, 931, 40 }, 	"lifts" }
+};
+
+// Add each supported map and its complete list of possible flag locations here.
+static const wox_map_flag_spawns_t wox_flag_spawn_configs[] = {
+	{ "dm3", dm3_flag_spawns, sizeof(dm3_flag_spawns) / sizeof(dm3_flag_spawns[0]) },
+	{ NULL, NULL, 0 }
+};
+
 static char *wox_flag_model = "progs/w_g_key.mdl";
 static int wox_round_winner;
 
@@ -442,10 +473,73 @@ static void WOX_FlagThink(void)
 	self->s.v.nextthink = g_globalvars.time + (self->cnt == FLAG_DROPPED ? 0.01 : 0.1);
 }
 
-static void WOX_AssignFlag(void)
+static qbool WOX_SelectMapFlagSpawn(vec3_t origin)
+{
+	gedict_t *spot = NULL, *p;
+	int i, count = 0;
+
+	// A configured map uses only its explicit flag locations, with equal probability.
+	for (i = 0; wox_flag_spawn_configs[i].mapname; i++)
+	{
+		const wox_map_flag_spawns_t *config = &wox_flag_spawn_configs[i];
+
+		if (streq(mapname, config->mapname) && config->spawn_count > 0)
+		{
+			const wox_flag_spawn_t *location = &config->spawns[i_rnd(0, config->spawn_count - 1)];
+
+			VectorCopy(location->origin, origin);
+			G_dprint("Wipeout X: flag spawn %s on %s\n", location->name, mapname);
+			return true;
+		}
+	}
+
+	// Unconfigured maps fall back to their normal deathmatch spawn locations.
+	for (p = world; (p = find(p, FOFCLSN, "info_player_deathmatch"));)
+	{
+		if (i_rnd(1, ++count) == 1)
+		{
+			spot = p;
+		}
+	}
+	if (!spot)
+	{
+		spot = find(world, FOFCLSN, "info_player_start");
+	}
+	if (!spot)
+	{
+		return false;
+	}
+
+	VectorCopy(spot->s.v.origin, origin);
+	return true;
+}
+
+static void WOX_PlaceMapFlag(gedict_t *flag, const vec3_t origin)
+{
+	// Initialize an upright neutral flag at the selected map location.
+	flag->cnt = FLAG_DROPPED;
+	flag->s.v.movetype = MOVETYPE_BOUNCE;
+	flag->s.v.solid = SOLID_BBOX;
+	flag->s.v.flags = 0;
+	flag->s.v.groundentity = EDICT_TO_PROG(world);
+	flag->s.v.owner = EDICT_TO_PROG(flag);
+	flag->attack_finished = g_globalvars.time;
+	flag->s.v.nextthink = g_globalvars.time + 0.01;
+	setmodel(flag, wox_flag_model);
+	// Keep pickup bounds separate from the grenade's point-sized bouncing hull.
+	setsize(flag, 0, 0, 0, 0, 0, 0);
+	setorigin(flag, PASSVEC3(origin));
+	VectorClear(flag->s.v.velocity);
+	VectorClear(flag->s.v.angles);
+	VectorClear(flag->s.v.avelocity);
+}
+
+static void WOX_SpawnFlag(void)
 {
 	gedict_t *p, *carrier = NULL, *flag;
 	int count = 0;
+	qbool map_spawn = cvar("k_wox_flagspawn") != 0;
+	vec3_t origin;
 
 	// A new round or initial prewar assignment starts with a fresh flag.
 	WOX_ResetFlag();
@@ -454,22 +548,27 @@ static void WOX_AssignFlag(void)
 		return;
 	}
 
-	// Reservoir sampling gives every participating player the same chance.
-	for (p = world; (p = find_plr(p));)
+	if (map_spawn)
 	{
-		if (WOX_CanCarryFlag(p) && i_rnd(1, ++count) == 1)
+		map_spawn = WOX_SelectMapFlagSpawn(origin);
+	}
+	if (!map_spawn)
+	{
+		// Assign a random carrier in mode zero or when the map has no spawn locations.
+		for (p = world; (p = find_plr(p));)
 		{
-			carrier = p;
+			if (WOX_CanCarryFlag(p) && i_rnd(1, ++count) == 1)
+			{
+				carrier = p;
+			}
+		}
+		if (!carrier)
+		{
+			return;
 		}
 	}
 
-	// Do not create an unowned flag if no eligible round participants exist.
-	if (!carrier)
-	{
-		return;
-	}
-
-	// Create the shared flag entity; giving it to the carrier initially hides it.
+	// Create one neutral flag with the same pickup and lifetime callbacks in either mode.
 	flag = spawn();
 	flag->classname = WOX_FLAG_CLASSNAME;
 	flag->s.v.skin = 0;
@@ -477,12 +576,23 @@ static void WOX_AssignFlag(void)
 	flag->touch = (func_t) WOX_FlagTouch;
 	flag->think = (func_t) WOX_FlagThink;
 	flag->s.v.nextthink = g_globalvars.time + 0.1;
-	WOX_GiveFlag(flag, carrier);
+	if (map_spawn)
+	{
+		// Start just above the configured origin so a floor-level point is not embedded.
+		origin[2] += 6;
+		WOX_PlaceMapFlag(flag, origin);
+		// If no floor is within reach, normal gravity continues settling the flag.
+		droptofloor(flag);
+	}
+	else
+	{
+		WOX_GiveFlag(flag, carrier);
+	}
 }
 
 void WOX_StartRound(void)
 {
-	WOX_AssignFlag();
+	WOX_SpawnFlag();
 }
 
 void WOX_Frame(void)
@@ -499,10 +609,10 @@ void WOX_Frame(void)
 		return;
 	}
 
-	// Assign once in prewar, retrying if the mode was enabled before any players joined.
+	// Create the prewar flag once; carrier mode retries until an eligible player joins.
 	if (!match_in_progress && !flag)
 	{
-		WOX_AssignFlag();
+		WOX_SpawnFlag();
 	}
 }
 
