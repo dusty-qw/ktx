@@ -50,6 +50,21 @@ static qbool WOX_CanCarryFlag(gedict_t *p)
 	return (p->ct == ctPlayer && ISLIVE(p) && (!match_in_progress || (p->ca_ready && p->in_play)));
 }
 
+gedict_t *WOX_FlagCarrier(void)
+{
+	gedict_t *flag, *carrier;
+
+	// Report current possession, never the last team to hold a dropped flag.
+	if (!WOX_FlagActive() || !(flag = find(world, FOFCLSN, WOX_FLAG_CLASSNAME))
+		|| flag->cnt != FLAG_CARRIED)
+	{
+		return NULL;
+	}
+
+	carrier = PROG_TO_EDICT(flag->s.v.owner);
+	return WOX_CanCarryFlag(carrier) ? carrier : NULL;
+}
+
 void WOX_RefreshCarrierAmmo(gedict_t *p)
 {
 	// Spectators copy inventory items, so use actual possession to grant the bonus.

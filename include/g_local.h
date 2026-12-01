@@ -981,6 +981,7 @@ void WOX_Precache(void);
 void WOX_Frame(void);
 void WOX_StartRound(void);
 void WOX_ResetFlag(void);
+gedict_t *WOX_FlagCarrier(void);
 void WOX_PlayerDropFlag(gedict_t *p, qbool tossed);
 void WOX_RefreshCarrierAmmo(gedict_t *p);
 int WOX_PlayerDied(gedict_t *p, gedict_t *attacker);

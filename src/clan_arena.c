@@ -153,7 +153,9 @@ int CA_get_score_2(void)
 
 static qbool CA_HasRespawnsRemaining(gedict_t *p, int offset)
 {
-	return (isWipeoutX() || p->round_deaths + offset <= cvar("k_clan_arena_max_respawns"));
+	// Regular Clan Arena never allows mid-round respawns, regardless of the respawn-limit cvar.
+	return (isWipeout()
+		&& (isWipeoutX() || p->round_deaths + offset <= cvar("k_clan_arena_max_respawns")));
 }
 
 int calc_respawn_time(gedict_t *p, int offset)
@@ -1554,7 +1556,8 @@ void show_tracking_info(gedict_t *p)
 {
 	if (!ca_round_pause)
 	{
-		if (p->in_limbo)
+		// Respawn countdowns belong only to the Wipeout modes, not regular Clan Arena.
+		if (isWipeout() && p->in_limbo)
 		{
 			snprintf(p->cptext, sizeof(p->cptext), "\n\n\n\n\n\n%s\n\n\n%d\n\n\n seconds to respawn\n",
 								redtext(p->track_target->netname), (int)ceil(p->seconds_to_respawn));
@@ -1785,16 +1788,21 @@ void CA_Frame(void)
 	if (ra_match_fight == 2 && !ca_round_pause && isWipeout())
 	{
 		float alive_time;
+		float teammate_respawn, enemy_respawn;
 		int last_alive;
 		int e_last_alive;
 		char str_last_alive[25];
 		char str_e_last_alive[25];
+		qbool wipeout_x = isWipeoutX();
+		gedict_t *flag_carrier = wipeout_x ? WOX_FlagCarrier() : NULL;
 
 		for (p = world; (p = find_plr(p));)
 		{
 			alive_time = p->in_play ? g_globalvars.time - p->time_of_respawn : 0;
-			last_alive = (int)ceil(last_alive_time(p));
-			e_last_alive = (int)ceil(enemy_last_alive_time(p));
+			teammate_respawn = last_alive_time(p);
+			enemy_respawn = enemy_last_alive_time(p);
+			last_alive = (int)ceil(teammate_respawn);
+			e_last_alive = (int)ceil(enemy_respawn);
 			
 			if (p->in_limbo)
 			{
@@ -1836,16 +1844,23 @@ void CA_Frame(void)
 				G_centerprint(p, "%s", p->cptext);
 			}
 			// both you and the enemy are the last alive on your team
-			else if (p->in_play && alive_time > 2 && last_alive && e_last_alive)
+			else if (!wipeout_x && p->in_play && alive_time > 2 && last_alive && e_last_alive)
 			{
-				snprintf(str_last_alive, sizeof(str_last_alive), "%d", last_alive);
+				// Compare unrounded times so two matching countdown digits cannot hide an earlier enemy spawn.
+				qbool enemy_next = enemy_respawn < teammate_respawn;
+				int next_spawn = enemy_next ? e_last_alive : last_alive;
+				char *countdown;
+
+				snprintf(str_last_alive, sizeof(str_last_alive), "%d", next_spawn);
+				countdown = next_spawn == 999 ? " " : (enemy_next ? redtext(str_last_alive) : str_last_alive);
 				snprintf(p->cptext, sizeof(p->cptext), "\n\n\n\n\n\n%s\n\n\n%s\n\n\n\n",
-								redtext("1 on 1"), last_alive == 999 ? " " : redtext(str_last_alive));
+								enemy_next ? redtext("1 on 1") : "1 on 1", countdown);
 
 				G_centerprint(p, "%s", p->cptext);
 			}
-			// you're the last alive on your team versus two or more enemies... hide!
-			else if (p->in_play && alive_time > 2 && last_alive)
+			// In Wipeout X, the last survivor is in danger only while the enemy holds the flag.
+			else if (p->in_play && alive_time > 2 && last_alive
+				&& (!wipeout_x || (flag_carrier && strneq(getteam(p), getteam(flag_carrier)))))
 			{
 				snprintf(str_last_alive, sizeof(str_last_alive), "%d", last_alive);
 				snprintf(p->cptext, sizeof(p->cptext), "\n\n\n\n\n\n%s\n\n\n%s\n\n\n\n",
@@ -1853,8 +1868,9 @@ void CA_Frame(void)
 
 				G_centerprint(p, "%s", p->cptext);
 			}
-			// only one enemy remains... find him!
-			else if (p->in_play && alive_time > 2 && e_last_alive)
+			// In Wipeout X, encourage the final kill only while this player's team holds the flag.
+			else if (p->in_play && alive_time > 2 && e_last_alive
+				&& (!wipeout_x || (flag_carrier && streq(getteam(p), getteam(flag_carrier)))))
 			{
 				snprintf(str_e_last_alive, sizeof(str_e_last_alive), "%d", e_last_alive);
 				snprintf(p->cptext, sizeof(p->cptext), "\n\n\n\n\n\n%s\n\n\n%s\n\n\n\n",
