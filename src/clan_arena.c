@@ -1942,6 +1942,12 @@ void CA_Frame(void)
 			time_to_start = g_globalvars.time + 9;
 			G_cp2all(" ");
 
+			// Clear the previous round's flag before respawning players for the countdown.
+			if (isWipeoutX())
+			{
+				WOX_ResetFlag();
+			}
+
 			for (p = world; (p = find_plr(p));)
 			{
 				if (p->ca_ready)
@@ -1955,11 +1961,6 @@ void CA_Frame(void)
 
 				G_sprint(p, 2, "round \x90%d\x91 starts in 5 seconds.\n", round_num);
 				snprintf(p->cptext, sizeof(p->cptext), " "); // reset any server print from last round
-			}
-
-			if (isWipeoutX())
-			{
-				WOX_StartRound();
 			}
 		}
 
@@ -1983,6 +1984,12 @@ void CA_Frame(void)
 
 			// rounding suck, so this force readytostart() return true right after FIGHT! is printed
 			time_to_start = g_globalvars.time;
+
+			// Spawn or assign the new flag only when combat begins.
+			if (isWipeoutX())
+			{
+				WOX_StartRound();
+			}
 		}
 		else if (r != last_r)
 		{

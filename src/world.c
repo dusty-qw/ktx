@@ -998,6 +998,7 @@ void FirstFrame(void)
 	RegisterCvarEx("k_wox_flagdamage", "65"); // flag carrier weapon damage, as a percentage
 	RegisterCvarEx("k_wox_respawn_penalty", "1"); // extra respawn delay for deaths to the flag-holding team
 	RegisterCvarEx("k_wox_flagspawn", "1"); // 0: random carrier, 1: random map location
+	RegisterCvarEx("k_wox_flagrespawn", "1"); // return settled flags after 1 second for tosses, 15 for drops
 // }
 // { upplayers/upspecs
 	RegisterCvar("k_allowcountchange");

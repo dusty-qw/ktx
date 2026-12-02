@@ -6,6 +6,8 @@
 
 #define WOX_FLAG_CLASSNAME "item_wipeoutx_flag"
 #define WOX_FLAG_PICKUP_DELAY 0.75
+#define WOX_FLAG_TOSS_RETURN_DELAY 1.0
+#define WOX_FLAG_DROP_RETURN_DELAY 15.0
 
 typedef struct wox_ammo_s
 {
@@ -60,6 +62,11 @@ static int wox_flag_team;
 // Track the first claim separately because prewar carriers may not have a team yet.
 static qbool wox_flag_claimed;
 
+// Keep the thrower after the physics owner is cleared so death during flight extends the return.
+static gedict_t *wox_flag_thrower;
+static float wox_flag_return_time;
+static float wox_flag_return_delay;
+
 // There is only one flag, so one snapshot follows its current carrier.
 static wox_ammo_t wox_carrier_ammo;
 
@@ -67,12 +74,49 @@ static wox_ammo_t wox_carrier_ammo;
 static const vec3_t wox_flag_pickup_mins = { -36, -16, -2 };
 static const vec3_t wox_flag_pickup_maxs = { 36, 56, 80 };
 
+static void WOX_CheckFlagRespawn(gedict_t *flag);
+
+static void WOX_ClearFlagReturn(void)
+{
+	wox_flag_thrower = NULL;
+	wox_flag_return_time = 0;
+	wox_flag_return_delay = 0;
+}
+
+static void WOX_StartFlagReturn(gedict_t *thrower)
+{
+	WOX_ClearFlagReturn();
+	if (cvar("k_wox_flagrespawn"))
+	{
+		wox_flag_thrower = thrower;
+		wox_flag_return_delay = thrower ? WOX_FLAG_TOSS_RETURN_DELAY : WOX_FLAG_DROP_RETURN_DELAY;
+	}
+}
+
+static qbool WOX_FlagStopped(gedict_t *flag)
+{
+	// Ground contact distinguishes a settled grenade from a momentary pause in its arc.
+	return ((int)flag->s.v.flags & FL_ONGROUND) && VectorCompareF(flag->s.v.velocity, 0, 0, 0);
+}
+
 void WOX_Precache(void)
 {
 	// Use the CTF flag model when installed, with CTF's stock Quake fallback.
 	wox_flag_model = can_exec("progs/flag.mdl") ? "progs/flag.mdl" : "progs/w_g_key.mdl";
 	trap_precache_model(wox_flag_model);
 	trap_precache_sound("misc/flagtk.wav");
+	trap_precache_sound("doors/runetry.wav");
+}
+
+static void WOX_PlayGlobalSound(const char *sample)
+{
+	gedict_t *p;
+
+	// Local playback reaches every player and spectator without position or distance filtering.
+	for (p = world; (p = find_client(p));)
+	{
+		stuffcmd(p, "play %s\n", sample);
+	}
 }
 
 static qbool WOX_FlagActive(void)
@@ -154,6 +198,7 @@ void WOX_ResetFlag(void)
 	wox_round_winner = 0;
 	wox_flag_team = 0;
 	wox_flag_claimed = false;
+	WOX_ClearFlagReturn();
 	wox_death_sequence = 0;
 	memset(wox_death_order, 0, sizeof(wox_death_order));
 	memset(wox_respawn_penalty, 0, sizeof(wox_respawn_penalty));
@@ -338,6 +383,9 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 	qbool team_respawned = false;
 	gedict_t *teammate;
 
+	// Any successful pickup cancels the pending flag return.
+	WOX_ClearFlagReturn();
+
 	// Save this carrier's ammo before granting the temporary unlimited supply.
 	wox_carrier_ammo.shells = p->s.v.ammo_shells;
 	wox_carrier_ammo.nails = p->s.v.ammo_nails;
@@ -366,7 +414,7 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 	// Sound the first world pickup and team changes, while automatic assignment stays silent.
 	if (first_pickup || team_changed)
 	{
-		sound(p, CHAN_FLAG, "misc/flagtk.wav", 1, ATTN_NONE);
+		WOX_PlayGlobalSound("misc/flagtk.wav");
 	}
 	// Taking possession from the enemy immediately returns eligible dead teammates.
 	if (team_changed && match_in_progress == 2)
@@ -399,9 +447,9 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 
 static qbool WOX_TryPickupFlag(gedict_t *flag, gedict_t *p)
 {
-	// Allow prewar pickups as well as the round countdown, combat, and pause.
+	// Allow pickups in prewar, combat, and round pause; wait for FIGHT during the countdown.
 	if (!WOX_FlagActive()
-		|| (match_in_progress && !ca_round_pause && ra_match_fight != 1 && ra_match_fight != 2)
+		|| (match_in_progress && !ca_round_pause && ra_match_fight != 2)
 		|| flag->cnt != FLAG_DROPPED
 		|| !WOX_CanCarryFlag(p))
 	{
@@ -461,7 +509,7 @@ static void WOX_FlagThink(void)
 
 	if (self->cnt == FLAG_DROPPED && g_globalvars.time >= self->attack_finished)
 	{
-		// Let the thrower pick it up again after the brief pickup delay.
+		// End the physics-owner grace period; the toss-return rule tracks its thrower separately.
 		self->s.v.owner = EDICT_TO_PROG(self);
 	}
 
@@ -469,6 +517,11 @@ static void WOX_FlagThink(void)
 	if (self->cnt == FLAG_DROPPED)
 	{
 		WOX_CheckFlagPickup(self);
+		// Give pickups priority over the return timer when both happen on the same think.
+		if (self->cnt == FLAG_DROPPED)
+		{
+			WOX_CheckFlagRespawn(self);
+		}
 	}
 
 	// Check moving flags frequently so brief overlaps still register as pickups.
@@ -518,6 +571,8 @@ static qbool WOX_SelectMapFlagSpawn(vec3_t origin)
 
 static void WOX_PlaceMapFlag(gedict_t *flag, const vec3_t origin)
 {
+	WOX_ClearFlagReturn();
+
 	// Initialize an upright neutral flag at the selected map location.
 	flag->cnt = FLAG_DROPPED;
 	flag->s.v.movetype = MOVETYPE_BOUNCE;
@@ -536,10 +591,92 @@ static void WOX_PlaceMapFlag(gedict_t *flag, const vec3_t origin)
 	VectorClear(flag->s.v.avelocity);
 }
 
+static gedict_t *WOX_RandomCarrier(void)
+{
+	gedict_t *p, *carrier = NULL;
+	int count = 0;
+
+	// Reservoir sampling gives every eligible player the same chance.
+	for (p = world; (p = find_plr(p));)
+	{
+		if (WOX_CanCarryFlag(p) && i_rnd(1, ++count) == 1)
+		{
+			carrier = p;
+		}
+	}
+	return carrier;
+}
+
+static void WOX_CheckFlagRespawn(gedict_t *flag)
+{
+	vec3_t origin;
+	gedict_t *carrier;
+
+	if (!wox_flag_return_delay)
+	{
+		return;
+	}
+	if (!cvar("k_wox_flagrespawn"))
+	{
+		WOX_ClearFlagReturn();
+		return;
+	}
+
+	if (!WOX_FlagStopped(flag))
+	{
+		// A thrower's death or departure during flight converts the toss to a normal drop.
+		if (wox_flag_thrower && !WOX_CanCarryFlag(wox_flag_thrower))
+		{
+			WOX_StartFlagReturn(NULL);
+			flag->s.v.owner = EDICT_TO_PROG(flag);
+			flag->attack_finished = g_globalvars.time;
+		}
+		// Both tosses and drops must settle before their return countdown begins.
+		wox_flag_return_time = 0;
+		return;
+	}
+
+	// Countdown and round pause do not consume return time; restart once combat begins.
+	if (ca_round_pause || (match_in_progress && ra_match_fight != 2))
+	{
+		wox_flag_return_time = 0;
+		return;
+	}
+
+	if (!wox_flag_return_time)
+	{
+		wox_flag_return_time = g_globalvars.time + wox_flag_return_delay;
+	}
+	if (g_globalvars.time < wox_flag_return_time)
+	{
+		return;
+	}
+
+	// Relocate this flag without resetting possession history or the round's death records.
+	if (WOX_SelectMapFlagSpawn(origin))
+	{
+		origin[2] += 6;
+		WOX_PlaceMapFlag(flag, origin);
+		droptofloor(flag);
+	}
+	else if ((carrier = WOX_RandomCarrier()))
+	{
+		// Preserve the existing carrier fallback on maps with no flag or player spawn locations.
+		WOX_GiveFlag(flag, carrier);
+	}
+	else
+	{
+		// Retry when a spawn location or eligible carrier becomes available.
+		return;
+	}
+
+	G_bprint(2, "The flag has respawned!\n");
+	WOX_PlayGlobalSound("doors/runetry.wav");
+}
+
 static void WOX_SpawnFlag(void)
 {
-	gedict_t *p, *carrier = NULL, *flag;
-	int count = 0;
+	gedict_t *carrier = NULL, *flag;
 	qbool map_spawn = cvar("k_wox_flagspawn") != 0;
 	vec3_t origin;
 
@@ -557,13 +694,7 @@ static void WOX_SpawnFlag(void)
 	if (!map_spawn)
 	{
 		// Assign a random carrier in mode zero or when the map has no spawn locations.
-		for (p = world; (p = find_plr(p));)
-		{
-			if (WOX_CanCarryFlag(p) && i_rnd(1, ++count) == 1)
-			{
-				carrier = p;
-			}
-		}
+		carrier = WOX_RandomCarrier();
 		if (!carrier)
 		{
 			return;
@@ -622,6 +753,15 @@ void WOX_PlayerDropFlag(gedict_t *p, qbool tossed)
 {
 	gedict_t *flag = find(world, FOFCLSN, WOX_FLAG_CLASSNAME);
 
+	// PlayerDie and disconnect call this even when the departing player has already tossed.
+	// Extend the timer before the carrier check so an instant revival cannot hide this death.
+	if (!tossed && p == wox_flag_thrower && flag && flag->cnt == FLAG_DROPPED && !WOX_FlagStopped(flag))
+	{
+		WOX_StartFlagReturn(NULL);
+		flag->s.v.owner = EDICT_TO_PROG(flag);
+		flag->attack_finished = g_globalvars.time;
+	}
+
 	// Only the current carrier can drop or toss this flag.
 	if (!flag || flag->cnt != FLAG_CARRIED || flag->s.v.owner != EDICT_TO_PROG(p))
 	{
@@ -673,6 +813,9 @@ void WOX_PlayerDropFlag(gedict_t *p, qbool tossed)
 	// Keep grenade movement while holding the flag upright, without spin.
 	VectorClear(flag->s.v.angles);
 	VectorClear(flag->s.v.avelocity);
+
+	// Drops use the longer return delay; tosses retain their thrower until pickup or return.
+	WOX_StartFlagReturn(tossed ? p : NULL);
 
 	if (!ca_round_pause)
 	{
