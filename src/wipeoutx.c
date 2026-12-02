@@ -1,3 +1,7 @@
+//
+// Wipeout X
+//
+
 #include "g_local.h"
 
 #define WOX_FLAG_CLASSNAME "item_wipeoutx_flag"
@@ -331,6 +335,7 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 	int team = WOX_PlayerTeam(p);
 	qbool team_changed = wox_flag_team && team && team != wox_flag_team;
 	qbool first_pickup = !wox_flag_claimed && flag->cnt == FLAG_DROPPED;
+	qbool team_respawned = false;
 	gedict_t *teammate;
 
 	// Save this carrier's ammo before granting the temporary unlimited supply.
@@ -363,8 +368,6 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 	{
 		sound(p, CHAN_FLAG, "misc/flagtk.wav", 1, ATTN_NONE);
 	}
-	G_bprint(2, "%s has the flag!\n", p->netname);
-
 	// Taking possession from the enemy immediately returns eligible dead teammates.
 	if (team_changed && match_in_progress == 2)
 	{
@@ -374,7 +377,22 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 				&& WOX_PlayerTeam(teammate) == team && !WOX_CanCarryFlag(teammate))
 			{
 				WOX_RespawnPlayer(teammate);
+				team_respawned = true;
 			}
+		}
+	}
+
+	// Keep round pauses free of pickup chatter, including team takeover announcements.
+	if (!ca_round_pause)
+	{
+		if (team_changed)
+		{
+			G_bprint(2, "Team [%s] takes the flag!%s\n", cvar_string(team == 1 ? "_k_team1" : "_k_team2"),
+				team_respawned ? " Team respawn!" : "");
+		}
+		else
+		{
+			G_bprint(2, "%s has the flag!\n", p->netname);
 		}
 	}
 }
@@ -656,5 +674,8 @@ void WOX_PlayerDropFlag(gedict_t *p, qbool tossed)
 	VectorClear(flag->s.v.angles);
 	VectorClear(flag->s.v.avelocity);
 
-	G_bprint(2, "%s %s the flag!\n", p->netname, tossed ? "tossed" : "dropped");
+	if (!ca_round_pause)
+	{
+		G_bprint(2, "%s %s the flag!\n", p->netname, tossed ? "tossed" : "dropped");
+	}
 }
