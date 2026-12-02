@@ -106,6 +106,7 @@ void WOX_Precache(void)
 	trap_precache_model(wox_flag_model);
 	trap_precache_sound("misc/flagtk.wav");
 	trap_precache_sound("doors/runetry.wav");
+	trap_precache_sound("misc/secret.wav");
 }
 
 static void WOX_PlayGlobalSound(const char *sample)
@@ -425,9 +426,15 @@ static void WOX_GiveFlag(gedict_t *flag, gedict_t *p)
 				&& WOX_PlayerTeam(teammate) == team && !WOX_CanCarryFlag(teammate))
 			{
 				WOX_RespawnPlayer(teammate);
+				stuffcmd(teammate, "play misc/secret.wav\n");
 				team_respawned = true;
 			}
 		}
+	}
+	// Notify the flag taker only when their takeover actually revived a teammate.
+	if (team_respawned)
+	{
+		stuffcmd(p, "play misc/secret.wav\n");
 	}
 
 	// Keep round pauses free of pickup chatter, including team takeover announcements.
