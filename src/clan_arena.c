@@ -208,7 +208,7 @@ int calc_respawn_time(gedict_t *p, int offset)
 // otherwise returns number of seconds until next teammate respawns
 float last_alive_time(gedict_t *player)
 {
-	gedict_t *p;
+	gedict_t *p, *flag_carrier;
 	float time = 0;
 
 	for (p = world; (p = find_plr_same_team(p, getteam(player)));)
@@ -235,6 +235,16 @@ float last_alive_time(gedict_t *player)
 	// Only play the audio if the player is alive
 	if (!player->last_alive_active && (time > 0) && player->in_play)
 	{
+		// In Wipeout X, warn the living last survivor only while the enemy carries the flag.
+		if (isWipeoutX())
+		{
+			flag_carrier = WOX_FlagCarrier();
+			if (!ISLIVE(player) || !flag_carrier || streq(getteam(player), getteam(flag_carrier)))
+			{
+				return time;
+			}
+		}
+
 		player->last_alive_active = true;
 
 		stuffcmd(player, "play misc/medkey.wav\n");
