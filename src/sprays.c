@@ -81,9 +81,12 @@ static qbool KTX_SpraysForgetOldest(ktx_player_sprays_t *sprays)
 		return false;
 	}
 
-	if (!HAVEEXTENSION(G_SPRAYCLEAR) || !trap_SprayClear(sprays->ids[0])) {
+	if (!HAVEEXTENSION(G_SPRAYCLEAR)) {
 		return false;
 	}
+	// MVDSV can evict a spray at the global limit before this player's quota
+	// is reached. A missing id is already cleared; retire its bookkeeping too.
+	trap_SprayClear(sprays->ids[0]);
 
 	for (i = 1; i < sprays->count; ++i) {
 		sprays->ids[i - 1] = sprays->ids[i];
