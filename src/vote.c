@@ -1240,7 +1240,9 @@ void vote_check_coop(void)
 		}
 		else if (cvar("k_bloodfest"))
 		{
-			changelevel(coop ? mapname : cvar_string("k_defmap"));
+			const char *map = coop ? mapname : cvar_string("k_defmap");
+
+			changelevel(strnull(map) ? mapname : map);
 		}
 		else
 		{
